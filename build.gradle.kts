@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    kotlin("jvm") version "2.4.20" apply false
+    kotlin("jvm") version "2.5.0" apply false
     kotlin("plugin.allopen") version "2.5.0" apply false
     kotlin("plugin.serialization") version "2.5.0" apply false
     id("io.quarkus") version "4.0.1" apply false
