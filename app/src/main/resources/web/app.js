@@ -128,12 +128,17 @@ function secondsUntilNextCheck() {
 }
 
 function renderMeta(state) {
+  const checkedAt = state.evaluatedAt ? new Date(state.evaluatedAt).toLocaleTimeString() : '—';
   const parts = [
-    ['month', state.month || 'none'],
-    ['records', count.format(state.ledgerRecords)],
-    ['next check', secondsUntilNextCheck() + 's'],
+    el('span', { class: 'live-pill' },
+      el('span', { class: 'live-dot' + (state.liveSimulation ? ' on' : '') }),
+      state.liveSimulation ? 'live' : 'paused'),
+    el('span', {}, 'month ', el('b', {}, state.month || 'none')),
+    el('span', {}, 'records ', el('b', {}, count.format(state.ledgerRecords))),
+    el('span', {}, 'next check ', el('b', {}, secondsUntilNextCheck() + 's')),
+    el('span', {}, 'updated ', el('b', {}, checkedAt)),
   ];
-  $('meta').replaceChildren(...parts.map(([k, v]) => el('span', {}, k + ' ', el('b', {}, v))));
+  $('meta').replaceChildren(...parts);
 }
 
 function renderMonthSelector(state) {
@@ -188,6 +193,10 @@ function sevColor(sev) {
   return '#6e788a';
 }
 
+function shortLabel(text, maxLen = 16) {
+  return text.length > maxLen ? text.slice(0, maxLen - 1) + '…' : text;
+}
+
 function renderBudgetChart(state) {
   const host = $('chart-budgets');
   const projects = state.projects || [];
@@ -220,7 +229,7 @@ function renderBudgetChart(state) {
 
     return svgEl('g', {},
       title,
-      svgEl('text', { x: 0, y: y + 13, fill: '#c8d1dc', 'font-size': 11, 'font-family': 'ui-monospace, monospace' }, p.project),
+      svgEl('text', { x: 0, y: y + 13, fill: '#c8d1dc', 'font-size': 11, 'font-family': 'ui-monospace, monospace' }, shortLabel(p.project)),
       svgEl('rect', { x: labelW, y: y + 4, width: barAreaW, height: 11, rx: 3, fill: '#161c28' }),
       svgEl('rect', { x: labelW, y: y + 4, width: spendW, height: 11, rx: 3, fill: color }),
       warnX !== null && svgEl('line', { x1: warnX, y1: y + 2, x2: warnX, y2: y + 17, stroke: '#d29922', 'stroke-width': 1, 'stroke-dasharray': '2,2' }),
@@ -262,7 +271,7 @@ function renderServicesChart(state) {
     const pct = (val / totalSvc * 100).toFixed(1) + '%';
     return svgEl('g', {},
       svgEl('title', {}, svc + ': ' + money.format(val) + ' (' + pct + ')'),
-      svgEl('text', { x: 0, y: y + 12, fill: '#c8d1dc', 'font-size': 11, 'font-family': 'ui-monospace, monospace' }, svc),
+      svgEl('text', { x: 0, y: y + 12, fill: '#c8d1dc', 'font-size': 11, 'font-family': 'ui-monospace, monospace' }, shortLabel(svc, 17)),
       svgEl('rect', { x: labelW, y: y + 3, width: barAreaW, height: 10, rx: 3, fill: '#161c28' }),
       svgEl('rect', { x: labelW, y: y + 3, width: w, height: 10, rx: 3, fill: '#4c8bf5', opacity: String(1 - idx * 0.1) }),
       svgEl('text', { x: labelW + barAreaW + 8, y: y + 12, fill: '#8b95a6', 'font-size': 11, 'font-family': 'ui-monospace, monospace' }, money.format(val))
@@ -282,15 +291,25 @@ function projectSparkline(p) {
   const h = 48;
   const padY = 4;
   const innerH = h - padY * 2;
-  const step = w / daily.length;
+
+  const firstMonth = daily[0].day.slice(0, 7);
+  const singleMonth = daily.every((d) => d.day.startsWith(firstMonth) && /^\d{4}-\d{2}-\d{2}$/.test(d.day));
+  let totalSlots = daily.length;
+  if (singleMonth) {
+    const [yy, mm] = firstMonth.split('-').map(Number);
+    totalSlots = Math.max(daily.length, new Date(yy, mm, 0).getDate());
+  }
+  const step = w / totalSlots;
   const barW = Math.max(2, step - 1.5);
 
   const baseline = (p.spikes && p.spikes.length > 0) ? p.spikes[0].baseline : null;
   const baselineY = baseline !== null ? padY + innerH - (baseline / maxCost) * innerH : null;
 
+  const slotFor = (d, idx) => (singleMonth ? parseInt(d.day.slice(8, 10), 10) - 1 : idx);
+
   const bars = daily.map((d, idx) => {
     const bh = Math.max(1.5, (d.cost / maxCost) * innerH);
-    const x = idx * step;
+    const x = slotFor(d, idx) * step;
     const y = padY + innerH - bh;
     const isSpike = spikeDays.has(d.day);
     return svgEl('rect', {
@@ -300,17 +319,21 @@ function projectSparkline(p) {
       height: bh.toFixed(1),
       rx: 1.5,
       fill: isSpike ? '#e05252' : '#4c8bf5',
-      opacity: isSpike ? '1' : '0.75',
+      opacity: isSpike ? '1' : '0.78',
     }, svgEl('title', {}, d.day + ': ' + money.format(d.cost) + (isSpike ? ' (spike)' : '')));
   });
 
   const points = daily.map((d, idx) => {
-    const cx = idx * step + barW / 2;
+    const cx = slotFor(d, idx) * step + barW / 2;
     const cy = padY + innerH - (d.cost / maxCost) * innerH;
     return cx.toFixed(1) + ',' + cy.toFixed(1);
   }).join(' ');
 
   const svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, preserveAspectRatio: 'none' },
+    svgEl('line', {
+      x1: 0, y1: padY + innerH, x2: w, y2: padY + innerH,
+      stroke: '#222a38', 'stroke-width': 1
+    }),
     ...bars,
     baselineY !== null && svgEl('line', {
       x1: 0, y1: baselineY.toFixed(1), x2: w, y2: baselineY.toFixed(1),
@@ -321,10 +344,11 @@ function projectSparkline(p) {
     })
   );
 
+  const lastCost = daily[daily.length - 1].cost;
   return el('div', { class: 'spark-wrap' },
     el('div', { class: 'spark-head' },
       el('span', {}, 'Daily spend (' + daily.length + 'd)'),
-      el('span', { class: 'mono' }, 'peak ' + money.format(maxCost))),
+      el('span', { class: 'mono' }, 'last ' + money.format(lastCost) + ' · peak ' + money.format(maxCost))),
     svg);
 }
 

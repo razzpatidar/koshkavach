@@ -40,7 +40,29 @@ class ApiTest {
             .get("/")
             .then()
             .statusCode(200)
+            .header("Cache-Control", containsString("no-store"))
             .body(containsString("KoshKavach"))
+            .body(containsString("styles.css?v="))
+            .body(containsString("app.js?v="))
+
+        given()
+            .get("/styles.css")
+            .then()
+            .statusCode(200)
+            .contentType(containsString("text/css"))
+            .body(containsString("--bg: #0b0e14"))
+
+        given()
+            .get("/app.js")
+            .then()
+            .statusCode(200)
+            .contentType(containsString("javascript"))
+            .body(containsString("renderBudgetChart"))
+
+        given()
+            .get("/favicon.ico")
+            .then()
+            .statusCode(204)
     }
 
     @Test

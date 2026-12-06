@@ -6,14 +6,24 @@ import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.Response
+import java.nio.charset.StandardCharsets
+import java.util.zip.CRC32
 
 @Path("/")
 @Singleton
 class WebResource {
+    private val css = loadBytes("web/styles.css")
+    private val js = loadBytes("web/app.js")
+    private val assetVersion = computeVersion(css, js)
+    private val indexHtml = String(loadBytes("web/index.html"), StandardCharsets.UTF_8)
+        .replace("href=\"styles.css\"", "href=\"styles.css?v=$assetVersion\"")
+        .replace("src=\"app.js\"", "src=\"app.js?v=$assetVersion\"")
+        .toByteArray(StandardCharsets.UTF_8)
+
     private val assets = mapOf(
-        "index.html" to load("web/index.html", "text/html; charset=utf-8"),
-        "styles.css" to load("web/styles.css", "text/css; charset=utf-8"),
-        "app.js" to load("web/app.js", "application/javascript; charset=utf-8")
+        "index.html" to Asset(indexHtml, "text/html; charset=utf-8"),
+        "styles.css" to Asset(css, "text/css; charset=utf-8"),
+        "app.js" to Asset(js, "application/javascript; charset=utf-8")
     )
 
     @GET
@@ -35,17 +45,29 @@ class WebResource {
     @NonBlocking
     fun appJs(): Response = asset("app.js")
 
+    @GET
+    @Path("/favicon.ico")
+    @NonBlocking
+    fun favicon(): Response = Response.noContent().build()
+
     private fun asset(name: String): Response {
         val item = assets[name] ?: return Response.status(Response.Status.NOT_FOUND).build()
         return Response.ok(item.bytes, item.contentType)
-            .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+            .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, must-revalidate")
+            .header("Pragma", "no-cache")
             .build()
     }
 
-    private fun load(path: String, contentType: String): Asset {
-        val bytes = Thread.currentThread().contextClassLoader.getResourceAsStream(path)?.use { it.readAllBytes() }
+    private fun loadBytes(path: String): ByteArray {
+        val loader = Thread.currentThread().contextClassLoader ?: javaClass.classLoader
+        return loader.getResourceAsStream(path)?.use { it.readAllBytes() }
             ?: error("missing web resource: $path")
-        return Asset(bytes, contentType)
+    }
+
+    private fun computeVersion(vararg blobs: ByteArray): String {
+        val crc = CRC32()
+        blobs.forEach { crc.update(it) }
+        return crc.value.toString(16)
     }
 
     private class Asset(val bytes: ByteArray, val contentType: String)
