@@ -6,13 +6,15 @@ import dev.koshkavach.core.model.UsageRecord
 import dev.koshkavach.core.model.Usd
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Collections
+import java.util.NavigableMap
 import java.util.TreeMap
 
 data class ServiceShare(val service: ServiceName, val spend: Usd, val sharePercent: Double)
 
 data class ProjectMonthSnapshot(
     val total: Usd,
-    val daily: TreeMap<LocalDate, Usd>,
+    val daily: NavigableMap<LocalDate, Usd>,
     val services: List<ServiceShare>
 )
 
@@ -42,31 +44,25 @@ internal class SymbolIndex<T> {
     }
 }
 
-private class DenseProjectMonth(serviceCapacity: Int) {
+private class ProjectMonthTotals {
     var totalNanos: Long = 0L
     val dailyNanos = LongArray(32)
-    var serviceNanos = LongArray(maxOf(8, serviceCapacity))
+    private val serviceNanos = HashMap<Int, Long>()
 
     fun add(dayOfMonth: Int, serviceIdx: Int, costNanos: Long) {
         totalNanos += costNanos
         dailyNanos[dayOfMonth] += costNanos
-        ensureServices(serviceIdx)[serviceIdx] += costNanos
+        serviceNanos.merge(serviceIdx, costNanos, Long::plus)
     }
 
-    fun mergeFrom(other: DenseProjectMonth, serviceRemap: IntArray) {
+    fun mergeFrom(other: ProjectMonthTotals, serviceRemap: IntArray) {
         totalNanos += other.totalNanos
         val srcDaily = other.dailyNanos
         for (d in 1 until 32) {
             dailyNanos[d] += srcDaily[d]
         }
-        val srcServices = other.serviceNanos
-        val limit = minOf(srcServices.size, serviceRemap.size)
-        for (s in 0 until limit) {
-            val nanos = srcServices[s]
-            if (nanos != 0L) {
-                val targetIdx = serviceRemap[s]
-                ensureServices(targetIdx)[targetIdx] += nanos
-            }
+        for ((sourceIdx, nanos) in other.serviceNanos) {
+            serviceNanos.merge(serviceRemap[sourceIdx], nanos, Long::plus)
         }
     }
 
@@ -81,9 +77,7 @@ private class DenseProjectMonth(serviceCapacity: Int) {
         }
         val total = Usd(totalNanos)
         val shares = ArrayList<ServiceShare>(serviceNanos.size)
-        for (s in 0 until services.size) {
-            if (s >= serviceNanos.size) break
-            val nanos = serviceNanos[s]
+        for ((s, nanos) in serviceNanos) {
             if (nanos != 0L) {
                 val spend = Usd(nanos)
                 val pct = if (totalNanos == 0L) 0.0 else spend.percentOf(total)
@@ -91,43 +85,42 @@ private class DenseProjectMonth(serviceCapacity: Int) {
             }
         }
         shares.sortByDescending { it.spend }
-        return ProjectMonthSnapshot(total, frozenDaily, shares)
-    }
-
-    private fun ensureServices(index: Int): LongArray {
-        if (index < serviceNanos.size) return serviceNanos
-        val grown = serviceNanos.copyOf(maxOf(serviceNanos.size * 2, index + 4))
-        serviceNanos = grown
-        return grown
+        return ProjectMonthSnapshot(total, Collections.unmodifiableNavigableMap(frozenDaily), Collections.unmodifiableList(shares))
     }
 }
 
 class LedgerAccumulator {
     private val projectIndex = SymbolIndex<ProjectId>()
     private val serviceIndex = SymbolIndex<ServiceName>()
-    private val months = HashMap<YearMonth, ArrayList<DenseProjectMonth?>>()
+    private val months = HashMap<YearMonth, ArrayList<ProjectMonthTotals?>>()
+    private val frozenMonths = HashMap<YearMonth, MonthSnapshot>()
+    private var cachedSnapshot: LedgerSnapshot? = null
     var count: Long = 0L
         private set
 
     private var cachedDay: LocalDate? = null
+    private var cachedMonth: YearMonth? = null
     private var cachedDom: Int = 0
-    private var cachedMonthBuckets: ArrayList<DenseProjectMonth?>? = null
+    private var cachedMonthBuckets: ArrayList<ProjectMonthTotals?>? = null
     private var lastProject: ProjectId? = null
     private var lastProjectIdx: Int = -1
     private var lastService: ServiceName? = null
     private var lastServiceIdx: Int = -1
 
     fun add(day: LocalDate, project: ProjectId, service: ServiceName, costNanos: Long) {
-        val buckets: ArrayList<DenseProjectMonth?>
+        cachedSnapshot = null
+        val month = if (day == cachedDay) requireNotNull(cachedMonth) else YearMonth.from(day)
+        frozenMonths.remove(month)
+        val buckets: ArrayList<ProjectMonthTotals?>
         val dom: Int
         if (day == cachedDay) {
-            buckets = cachedMonthBuckets!!
+            buckets = requireNotNull(cachedMonthBuckets)
             dom = cachedDom
         } else {
-            val month = YearMonth.from(day)
             buckets = months.getOrPut(month) { ArrayList() }
             dom = day.dayOfMonth
             cachedDay = day
+            cachedMonth = month
             cachedDom = dom
             cachedMonthBuckets = buckets
         }
@@ -151,7 +144,7 @@ class LedgerAccumulator {
         }
 
         while (buckets.size <= pIdx) buckets.add(null)
-        val bucket = buckets[pIdx] ?: DenseProjectMonth(serviceIndex.size).also { buckets[pIdx] = it }
+        val bucket = buckets[pIdx] ?: ProjectMonthTotals().also { buckets[pIdx] = it }
         bucket.add(dom, sIdx, costNanos)
         count++
     }
@@ -166,8 +159,11 @@ class LedgerAccumulator {
         projectIndex.clear()
         serviceIndex.clear()
         months.clear()
+        frozenMonths.clear()
+        cachedSnapshot = null
         count = 0L
         cachedDay = null
+        cachedMonth = null
         cachedMonthBuckets = null
         lastProject = null
         lastProjectIdx = -1
@@ -176,19 +172,21 @@ class LedgerAccumulator {
     }
 
     internal fun mergeFrom(batch: LedgerAccumulator) {
+        cachedSnapshot = null
         val pCount = batch.projectIndex.size
         val projectRemap = IntArray(pCount) { idx -> projectIndex.indexOf(batch.projectIndex.valueAt(idx)) }
         val sCount = batch.serviceIndex.size
         val serviceRemap = IntArray(sCount) { idx -> serviceIndex.indexOf(batch.serviceIndex.valueAt(idx)) }
 
         for ((month, srcBuckets) in batch.months) {
+            frozenMonths.remove(month)
             val targetBuckets = months.getOrPut(month) { ArrayList(projectIndex.size) }
             for (srcPIdx in srcBuckets.indices) {
                 val srcBucket = srcBuckets[srcPIdx] ?: continue
                 val targetPIdx = projectRemap[srcPIdx]
                 while (targetBuckets.size <= targetPIdx) targetBuckets.add(null)
                 val targetBucket = targetBuckets[targetPIdx]
-                    ?: DenseProjectMonth(serviceIndex.size).also { targetBuckets[targetPIdx] = it }
+                    ?: ProjectMonthTotals().also { targetBuckets[targetPIdx] = it }
                 targetBucket.mergeFrom(srcBucket, serviceRemap)
             }
         }
@@ -197,17 +195,20 @@ class LedgerAccumulator {
 
     internal fun monthKeys(): List<YearMonth> = months.keys.sorted()
 
-    internal fun freeze(): LedgerSnapshot {
-        val frozenMonths = HashMap<YearMonth, MonthSnapshot>(months.size * 2)
-        for ((month, buckets) in months) {
-            val frozenProjects = HashMap<ProjectId, ProjectMonthSnapshot>(buckets.size * 2)
-            for (pIdx in buckets.indices) {
-                val bucket = buckets[pIdx] ?: continue
-                frozenProjects[projectIndex.valueAt(pIdx)] = bucket.freeze(month, serviceIndex)
-            }
-            frozenMonths[month] = MonthSnapshot(frozenProjects)
+    internal fun freezeMonth(month: YearMonth): MonthSnapshot = frozenMonths.getOrPut(month) {
+        val buckets = months[month] ?: return MonthSnapshot.EMPTY
+        val projects = HashMap<ProjectId, ProjectMonthSnapshot>(buckets.size)
+        for (pIdx in buckets.indices) {
+            val bucket = buckets[pIdx] ?: continue
+            projects[projectIndex.valueAt(pIdx)] = bucket.freeze(month, serviceIndex)
         }
-        return LedgerSnapshot(frozenMonths, count)
+        MonthSnapshot(Collections.unmodifiableMap(projects))
+    }
+
+    internal fun freeze(): LedgerSnapshot = cachedSnapshot ?: run {
+        val snapshot = HashMap<YearMonth, MonthSnapshot>(months.size)
+        for (month in months.keys) snapshot[month] = freezeMonth(month)
+        LedgerSnapshot(Collections.unmodifiableMap(snapshot), count).also { cachedSnapshot = it }
     }
 }
 
@@ -257,6 +258,10 @@ class Ledger {
     fun months(): List<YearMonth> = synchronized(lock) { data.monthKeys() }
 
     fun snapshot(): LedgerSnapshot = synchronized(lock) { data.freeze() }
+
+    fun latestMonthView(): Pair<YearMonth, MonthSnapshot>? = synchronized(lock) {
+        data.monthKeys().lastOrNull()?.let { it to data.freezeMonth(it) }
+    }
 }
 
 class LedgerSnapshot(

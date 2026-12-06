@@ -9,11 +9,15 @@ const count = new Intl.NumberFormat('en-US');
 const $ = (id) => document.getElementById(id);
 
 let currentUser = null;
+let accessToken = null;
 let selectedMonth = null;
 let lastEtag = null;
 let lastState = null;
 let nextCheckAt = 0;
 let pollTimer = null;
+let refreshInFlight = false;
+let refreshAgain = false;
+let viewGeneration = 0;
 
 function isAdmin() {
   return currentUser && currentUser.role === 'ADMIN';
@@ -48,7 +52,7 @@ function svgEl(tag, attrs, ...children) {
 
 async function api(path, options = {}) {
   const headers = Object.assign(
-    { 'X-Kavach-Role': currentUser ? currentUser.role : 'VIEWER' },
+    accessToken ? { 'Authorization': 'Bearer ' + accessToken } : {},
     options.headers || {}
   );
   const init = { method: options.method || 'GET', headers };
@@ -91,7 +95,11 @@ async function act(label, work, onError) {
   }
 }
 
-function applySession(account) {
+function applySession(account, token = null) {
+  viewGeneration++;
+  lastState = null;
+  lastEtag = null;
+  accessToken = token;
   currentUser = account;
   if (!account) {
     sessionStorage.removeItem(SESSION_KEY);
@@ -460,56 +468,86 @@ function renderAudit(state) {
 
 async function refresh() {
   if (!currentUser) return;
+  if (refreshInFlight) { refreshAgain = true; return; }
+  refreshInFlight = true;
+  const generation = viewGeneration;
+  const month = selectedMonth;
   try {
+    if (lastState && lastState.ingest.running && lastState.stateVersion !== undefined) {
+      const progress = (await api('/ingest/status')).data;
+      if (generation !== viewGeneration || month !== selectedMonth) { refreshAgain = !!currentUser; return; }
+      if (progress.ingest.running && progress.stateVersion === lastState.stateVersion && progress.reportVersion === lastState.reportVersion && progress.mutationVersion === lastState.mutationVersion) {
+        lastState = Object.assign({}, lastState, { ingest: progress.ingest, ledgerRecords: progress.ledgerRecords });
+        renderMeta(lastState);
+        renderIngest(lastState);
+        return;
+      }
+    }
     const query = selectedMonth ? '?month=' + encodeURIComponent(selectedMonth) : '';
     const headers = lastEtag ? { 'If-None-Match': lastEtag } : {};
     const res = await api('/state' + query, { headers });
+    if (generation !== viewGeneration || month !== selectedMonth) { refreshAgain = !!currentUser; return; }
     if (!res) {
       if (lastState) renderMeta(lastState);
       return;
     }
     const state = res.data;
     lastEtag = res.etag;
+    const previous = lastState;
     lastState = state;
     nextCheckAt = Date.now() + state.nextCheckInSeconds * 1000;
     renderMeta(state);
     renderMonthSelector(state);
     renderIngest(state);
-    renderTiles(state);
-    renderBudgetChart(state);
-    renderServicesChart(state);
-    renderProjects(state);
-    renderAlerts(state);
-    renderDlq(state);
-    renderAudit(state);
+    if (!previous || state.reportVersion === undefined || previous.reportVersion !== state.reportVersion || previous.month !== state.month) {
+      renderTiles(state);
+      renderBudgetChart(state);
+      renderServicesChart(state);
+      renderProjects(state);
+    }
+    for (const [key, render] of [['alerts', renderAlerts], ['dlq', renderDlq], ['audit', renderAudit]]) {
+      if (!previous || JSON.stringify(previous[key]) !== JSON.stringify(state[key]) ||
+          previous.simulateDeliveryFailure !== state.simulateDeliveryFailure || previous.liveSimulation !== state.liveSimulation) render(state);
+    }
   } catch (error) {
-    $('meta').textContent = 'server unreachable: ' + error.message;
+    if (generation === viewGeneration && month === selectedMonth) $('meta').textContent = 'server unreachable: ' + error.message;
+  } finally {
+    refreshInFlight = false;
+    if (refreshAgain) { refreshAgain = false; queueMicrotask(refresh); }
+  }
+}
+
+async function signIn(token) {
+  const generation = ++viewGeneration;
+  try {
+    const response = await fetch('/api/session', { headers: { 'Authorization': 'Bearer ' + token }, cache: 'no-store' });
+    if (generation !== viewGeneration) return;
+    if (!response.ok) throw new Error('Access denied. Enter a configured access token; demo buttons require demo mode.');
+    const session = await response.json();
+    if (generation !== viewGeneration) return;
+    const account = Object.values(ACCOUNTS).find((candidate) => candidate.role === session.role);
+    if (!account) throw new Error('Unknown account role');
+    $('login-error').hidden = true;
+    $('login-pass').value = '';
+    applySession(account, token);
+  } catch (error) {
+    if (generation !== viewGeneration) return;
+    $('login-error').hidden = false;
+    $('login-error').textContent = error.message;
   }
 }
 
 document.querySelectorAll('.preset').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const email = btn.getAttribute('data-email');
-    $('login-email').value = email;
-    $('login-pass').value = 'koshkavach';
-    $('login-error').hidden = true;
-    const account = ACCOUNTS[email];
-    if (account) applySession(account);
+    const account = ACCOUNTS[btn.getAttribute('data-email')];
+    if (account) signIn('mock-' + account.role.toLowerCase());
   });
 });
 
 $('login-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  const email = $('login-email').value.trim().toLowerCase();
-  const pass = $('login-pass').value;
-  const account = ACCOUNTS[email];
-  if (!account || !pass) {
-    $('login-error').hidden = false;
-    $('login-error').textContent = 'Use admin@koshkavach.edu or viewer@koshkavach.edu.';
-    return;
-  }
-  $('login-error').hidden = true;
-  applySession(account);
+  const token = $('login-pass').value;
+  if (token) signIn(token);
 });
 
 $('logout-btn').addEventListener('click', () => applySession(null));
@@ -573,5 +611,9 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && currentUser) refresh();
 });
 
-const savedEmail = sessionStorage.getItem(SESSION_KEY);
-applySession(savedEmail && ACCOUNTS[savedEmail] ? ACCOUNTS[savedEmail] : null);
+// Credentials live only in memory; reload always requires authentication again.
+applySession(null);
+
+$('projects').addEventListener('focusout', () => {
+  queueMicrotask(() => { if (currentUser && lastState && !$('projects').contains(document.activeElement)) renderProjects(lastState); });
+});

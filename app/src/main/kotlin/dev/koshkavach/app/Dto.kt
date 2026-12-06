@@ -8,8 +8,8 @@ import dev.koshkavach.core.model.AuditEvent
 import dev.koshkavach.core.model.Budget
 import dev.koshkavach.core.model.DeadLetterAlert
 import dev.koshkavach.core.model.Usd
-import kotlinx.serialization.Serializable
 import kotlin.math.roundToLong
+import kotlinx.serialization.Serializable
 
 @Serializable
 data class ServiceShareDto(val service: String, val spend: Double, val sharePercent: Double)
@@ -105,7 +105,10 @@ data class StateDto(
     val alerts: List<AlertDto>,
     val dlq: List<DeadLetterDto>,
     val audit: List<AuditDto>,
-    val ingest: IngestDto
+    val ingest: IngestDto,
+    val reportVersion: Long = 0L,
+    val stateVersion: Long = 0L,
+    val mutationVersion: Long = 0L
 )
 
 @Serializable
@@ -209,3 +212,23 @@ fun AuditEvent.toDto(): AuditDto = AuditDto(
 )
 
 fun ReplayResult.toDto(remaining: Int): ReplayDto = ReplayDto(replayed, failed, remaining)
+
+@Serializable
+data class IngestProgressDto(
+    val ingest: IngestDto,
+    val ledgerRecords: Long,
+    val reportVersion: Long,
+    val stateVersion: Long,
+    val mutationVersion: Long
+)
+
+fun IngestStatus.toDto(): IngestDto = IngestDto(
+    running = running, label = label, records = records, skipped = skipped, error = error,
+    startedAt = startedAt?.toString(), finishedAt = finishedAt?.toString()
+)
+
+@Serializable
+data class SessionDto(val role: String)
+
+@Serializable
+data class S3IngestRequest(val key: String, val reset: Boolean = false)

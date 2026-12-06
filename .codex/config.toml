@@ -1,0 +1,19 @@
+# Repository overrides activate only after trusting the project.
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+
+[features]
+hooks = true
+multi_agent = true
+
+[agents.requirements_auditor]
+description = "Read-only requirement and traceability review (not human approval)"
+config_file = "agents/requirements_auditor.toml"
+
+[agents.security_reviewer]
+description = "Find ID-SAS-001 security and correctness risks (not human approval)"
+config_file = "agents/security_reviewer.toml"
+
+[agents.verification_auditor]
+description = "Review requirement tests, evidence and coverage records (not human approval)"
+config_file = "agents/verification_auditor.toml"

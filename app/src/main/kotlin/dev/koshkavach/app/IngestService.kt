@@ -6,7 +6,6 @@ import dev.koshkavach.core.ingest.UsageParser
 import dev.koshkavach.core.ledger.LedgerAccumulator
 import jakarta.annotation.PreDestroy
 import jakarta.inject.Singleton
-import org.jboss.logging.Logger
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
@@ -16,6 +15,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import org.jboss.logging.Logger
 
 data class IngestStatus(
     val running: Boolean = false,
@@ -53,6 +53,20 @@ class IngestService(
                 }
             }
         }
+
+    fun startS3(key: String, reset: Boolean, actor: String): Boolean {
+        require(store.supportsS3) { "S3 backend is not configured" }
+        require(key.isNotBlank() && Charsets.UTF_8.newEncoder().canEncode(key) && key.toByteArray(Charsets.UTF_8).size <= 1024) { "S3 key must contain 1-1024 UTF-8 bytes" }
+        return startBackground("S3 $key", false, actor) {
+            // Open before resetting: a missing/forbidden object must not erase the current ledger.
+            store.openUsage(key).use { stream ->
+                if (reset) store.ledger.clear()
+                UsageParser.ingestIntoLedger(stream, store.ledger, executor = executor) { records, skipped ->
+                    updateStatus { it.copy(records = records, skipped = skipped) }
+                }
+            }
+        }
+    }
 
     fun startDemo(
         label: String,
@@ -97,8 +111,14 @@ class IngestService(
         work: () -> StreamIngestResult
     ): Boolean {
         if (!busy.compareAndSet(false, true)) return false
-        executor.submit {
-            runCatching { executeIngest(label, reset, actor, work) }
+        try {
+            executor.submit<StreamIngestResult> {
+                // executeIngest records failure status, audit and logs before propagating to the Future.
+                executeIngest(label, reset, actor, work)
+            }
+        } catch (e: RuntimeException) {
+            busy.set(false)
+            throw e
         }
         return true
     }

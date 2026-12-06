@@ -5,7 +5,10 @@ param(
     [switch]$Clean,
     [switch]$Test,
     [switch]$NoBrowser,
-    [switch]$Rebuild
+    [switch]$Rebuild,
+    [switch]$DemoAuth,
+    [ValidateSet("memory", "localstack", "aws")]
+    [string]$Backend = "memory"
 )
 
 $ErrorActionPreference = "Stop"
@@ -91,8 +94,13 @@ $psi = [System.Diagnostics.ProcessStartInfo]::new("$jdk\bin\java.exe", $jvmArgs)
 $psi.WorkingDirectory = $Root
 $psi.UseShellExecute = $false
 $psi.Environment["KAVACH_HOST"] = $BindHost
+$psi.Environment["KAVACH_BACKEND"] = $Backend
+$psi.Environment["QUARKUS_PROFILE"] = $Backend
+if ($Backend -eq "memory") { [void]$psi.Environment.Remove("KAVACH_AWS_ENDPOINT") }
+if ($Backend -eq "aws") { $psi.Environment["AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"] = "true" }
+if ($DemoAuth) { $psi.Environment["KAVACH_DEMO_AUTH"] = "true" }
 $psi.Environment["KAVACH_PORT"] = "$Port"
-$psi.Environment["KAVACH_AUTO_DEMO"] = if ($Clean -or $UsageFile) { "false" } else { "true" }
+$psi.Environment["KAVACH_AUTO_DEMO"] = if ($Clean -or $UsageFile -or $Backend -ne "memory") { "false" } else { "true" }
 if ($UsageFile) {
     $psi.Environment["KAVACH_USAGE_FILE"] = $UsageFile
 } else {

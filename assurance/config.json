@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "project": "KoshKavach",
+  "release_owner": "UNCONFIGURED",
+  "runtime_version": "OpenJDK 25; Kotlin 2.5.0; Gradle 9.9.3; Node 26",
+  "dependency_lock_hash": "NOT_RECORDED",
+  "migration_version": "DynamoDB pk/sk v1 (new opt-in tables; hashed business keys); process-local ledger",
+  "configuration_version": "aws-backend-v1",
+  "timeout_seconds": 1800,
+  "modules": [
+    {
+      "id": "CORE",
+      "level": "ID-AL2",
+      "paths": [
+        "core/src/**"
+      ],
+      "integration_required": true,
+      "security_sensitive": false,
+      "mutation_sensitive": true,
+      "branch_coverage_min": null
+    },
+    {
+      "id": "APP",
+      "level": "ID-AL2",
+      "paths": [
+        "app/src/main/kotlin/dev/koshkavach/app/CostWatchResource.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/AppLifecycle.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/ExceptionMappers.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/Dto.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/CheckService.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/IngestService.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/WebResource.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/CostWatchStore.kt",
+        "app/src/test/kotlin/**",
+        "app/src/main/resources/application.properties",
+        "app/src/main/kotlin/dev/koshkavach/app/HealthResource.kt"
+      ],
+      "integration_required": true,
+      "security_sensitive": true,
+      "mutation_sensitive": true,
+      "branch_coverage_min": null
+    },
+    {
+      "id": "ACCESS",
+      "level": "ID-AL1",
+      "paths": [
+        "app/src/main/kotlin/dev/koshkavach/app/RoleFilter.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/AccessPolicy.kt"
+      ],
+      "integration_required": true,
+      "security_sensitive": true,
+      "mutation_sensitive": false,
+      "branch_coverage_min": null
+    },
+    {
+      "id": "WEB",
+      "level": "ID-AL1",
+      "paths": [
+        "app/src/main/resources/web/**",
+        "app/src/test/js/**"
+      ],
+      "integration_required": true,
+      "security_sensitive": true,
+      "mutation_sensitive": false,
+      "branch_coverage_min": null
+    },
+    {
+      "id": "BUILD",
+      "level": "ID-AL2",
+      "paths": [
+        "build.gradle.kts",
+        "settings.gradle.kts",
+        "core/build.gradle.kts",
+        "app/build.gradle.kts",
+        "gradle/**",
+        "gradle.properties",
+        "gradlew",
+        "gradlew.bat",
+        "start.*",
+        "tools/project_checks.py",
+        ".gitignore",
+        "Dockerfile",
+        ".dockerignore",
+        "compose.localstack.yaml",
+        "infra/**",
+        "docs/LOCALSTACK.md"
+      ],
+      "integration_required": false,
+      "security_sensitive": false,
+      "mutation_sensitive": false,
+      "branch_coverage_min": null
+    },
+    {
+      "id": "AWS",
+      "level": "ID-AL2",
+      "paths": [
+        "app/src/main/kotlin/dev/koshkavach/app/aws/**"
+      ],
+      "integration_required": true,
+      "security_sensitive": true,
+      "mutation_sensitive": true,
+      "branch_coverage_min": null
+    }
+  ],
+  "checks": {
+    "build": [
+      "python3",
+      "tools/project_checks.py",
+      "build"
+    ],
+    "format": [
+      "python3",
+      "tools/project_checks.py",
+      "format"
+    ],
+    "static": [
+      "python3",
+      "tools/project_checks.py",
+      "static"
+    ],
+    "unit": [
+      "python3",
+      "tools/project_checks.py",
+      "unit"
+    ],
+    "integration": [
+      "python3",
+      "tools/project_checks.py",
+      "integration"
+    ],
+    "coverage": [
+      "python3",
+      "tools/project_checks.py",
+      "coverage"
+    ],
+    "dependency": [],
+    "test_quality": [],
+    "mutation": [],
+    "fault": [
+      "python3",
+      "tools/project_checks.py",
+      "fault"
+    ]
+  },
+  "build_artifacts": [
+    "build/distributions/koshkavach.zip"
+  ]
+}

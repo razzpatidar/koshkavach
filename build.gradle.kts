@@ -15,6 +15,13 @@ allprojects {
 }
 
 subprojects {
+    apply(plugin = "jacoco")
+    extensions.configure<JacocoPluginExtension> { toolVersion = "0.8.14" }
+    tasks.withType<JacocoReport>().configureEach {
+        dependsOn(tasks.named("test"))
+        reports { xml.required.set(true); html.required.set(true) }
+    }
+
     repositories {
         mavenCentral()
     }
@@ -27,6 +34,7 @@ subprojects {
             compilerOptions {
                 jvmTarget.set(JvmTarget.JVM_25)
                 javaParameters.set(true)
+                allWarningsAsErrors.set(true)
             }
         }
         tasks.withType<Test>().configureEach {
@@ -41,4 +49,12 @@ tasks.register("run") {
 
 tasks.register("packageApp") {
     dependsOn(":app:quarkusBuild")
+}
+
+// A complete fast-jar distribution, bound to one exact artifact by the assurance harness.
+tasks.register<Zip>("assuranceBundle") {
+    dependsOn(":app:quarkusBuild")
+    from(project(":app").layout.buildDirectory.dir("quarkus-app"))
+    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+    archiveFileName.set("koshkavach.zip")
 }

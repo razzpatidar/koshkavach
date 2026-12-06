@@ -1,0 +1,269 @@
+{
+  "traceability": [
+    {
+      "requirement": "REQ-LEDGER-001",
+      "implementation": [
+        "core/src/main/kotlin/dev/koshkavach/core/ledger/Ledger.kt"
+      ],
+      "tests": [
+        "core/src/test/kotlin/dev/koshkavach/core/OptimizationTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-LEDGER-002",
+      "implementation": [
+        "core/src/main/kotlin/dev/koshkavach/core/ledger/Ledger.kt"
+      ],
+      "tests": [
+        "core/src/test/kotlin/dev/koshkavach/core/OptimizationTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-INGEST-001",
+      "implementation": [
+        "core/src/main/kotlin/dev/koshkavach/core/ingest/UsageParser.kt"
+      ],
+      "tests": [
+        "core/src/test/kotlin/dev/koshkavach/core/OptimizationTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-EVAL-001",
+      "implementation": [
+        "app/src/main/kotlin/dev/koshkavach/app/CheckService.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/CostWatchResource.kt"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/CheckServiceTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/ApiTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-ALERT-001",
+      "implementation": [
+        "core/src/main/kotlin/dev/koshkavach/core/memory/InMemory.kt",
+        "core/src/main/kotlin/dev/koshkavach/core/engine/CostWatchEngine.kt"
+      ],
+      "tests": [
+        "core/src/test/kotlin/dev/koshkavach/core/RecentAlertsTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/CheckServiceTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-UI-001",
+      "implementation": [
+        "app/src/main/resources/web/app.js"
+      ],
+      "tests": [
+        "app/src/test/js/dashboard.test.cjs",
+        "app/src/test/kotlin/dev/koshkavach/app/StateVersionTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-UI-002",
+      "implementation": [
+        "app/src/main/resources/web/app.js"
+      ],
+      "tests": [
+        "app/src/test/js/dashboard.test.cjs"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-ASSET-001",
+      "implementation": [
+        "app/src/main/kotlin/dev/koshkavach/app/WebResource.kt"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/ApiTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-PERF-001",
+      "implementation": [
+        "core/src/main/kotlin/dev/koshkavach/core/ledger/Ledger.kt"
+      ],
+      "tests": [
+        "core/src/test/kotlin/dev/koshkavach/core/PerformanceTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "OPS-BUILD-001",
+      "implementation": [
+        "build.gradle.kts",
+        "tools/project_checks.py"
+      ],
+      "tests": [
+        "tests/test_assurance.py"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "SEC-AUTH-001",
+      "implementation": [
+        "app/src/main/kotlin/dev/koshkavach/app/RoleFilter.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/AccessPolicy.kt",
+        "app/src/main/resources/web/app.js"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/AccessPolicyTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/ApiTest.kt",
+        "app/src/test/js/dashboard.test.cjs",
+        "app/src/test/kotlin/dev/koshkavach/app/ClosedApiTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-AWS-001",
+      "implementation": [
+        "app/src/main/kotlin/dev/koshkavach/app/aws/AwsBackend.kt"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/AwsSettingsTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsFailureTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsIntegrationTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-AWS-002",
+      "implementation": [
+        "app/src/main/kotlin/dev/koshkavach/app/aws/DynamoStores.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/CheckService.kt"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/AwsSettingsTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsFailureTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsIntegrationTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/CheckServiceTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-AWS-003",
+      "implementation": [
+        "app/src/main/kotlin/dev/koshkavach/app/IngestService.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/CostWatchResource.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/AppLifecycle.kt"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/ApiTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsIntegrationTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "REQ-AWS-004",
+      "implementation": [
+        "app/src/main/kotlin/dev/koshkavach/app/aws/DynamoStores.kt"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/AwsSettingsTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsIntegrationTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "OPS-AWS-001",
+      "implementation": [
+        "infra/aws/resources.yaml",
+        "compose.localstack.yaml",
+        "Dockerfile",
+        "app/build.gradle.kts"
+      ],
+      "tests": [
+        "app/src/test/kotlin/dev/koshkavach/app/AwsSettingsTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsIntegrationTest.kt"
+      ],
+      "evidence": [
+        "run:unit",
+        "run:integration"
+      ],
+      "status": "verified"
+    },
+    {
+      "requirement": "DERIVED-AWS-001",
+      "implementation": [
+        "core/src/main/kotlin/dev/koshkavach/core/model/Models.kt",
+        "core/src/main/kotlin/dev/koshkavach/core/ingest/UsageParser.kt",
+        "app/src/main/kotlin/dev/koshkavach/app/aws/DynamoStores.kt"
+      ],
+      "tests": [
+        "core/src/test/kotlin/dev/koshkavach/core/ProjectIdTest.kt",
+        "app/src/test/kotlin/dev/koshkavach/app/AwsSettingsTest.kt"
+      ],
+      "evidence": [
+        "run:unit"
+      ],
+      "status": "verified"
+    }
+  ]
+}

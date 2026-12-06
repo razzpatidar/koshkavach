@@ -1,6 +1,8 @@
 package dev.koshkavach.app
 
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import org.hamcrest.Matchers.containsString
@@ -9,18 +11,27 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 
+class ApiAuthenticationProfile : QuarkusTestProfile {
+    override fun getConfigOverrides(): Map<String, String> = mapOf(
+        "kavach.admin-token" to "test-only-admin-token-00000000000000000000",
+        "kavach.viewer-token" to "test-only-viewer-token-0000000000000000000",
+        "kavach.demo-auth" to "false"
+    )
+}
+
 @QuarkusTest
+@TestProfile(ApiAuthenticationProfile::class)
 class ApiTest {
+    private fun authorized(role: String = "ADMIN") = given().header("Authorization", "Bearer " +
+        if (role == "VIEWER") "test-only-viewer-token-0000000000000000000" else "test-only-admin-token-00000000000000000000")
 
     @BeforeEach
     fun resetState() {
-        given()
-            .header("X-Kavach-Role", "ADMIN")
+        authorized()
             .post("/api/reset")
             .then()
             .statusCode(200)
-        given()
-            .header("X-Kavach-Role", "ADMIN")
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"fail":false}""")
             .post("/api/dlq/simulate")
@@ -30,13 +41,13 @@ class ApiTest {
 
     @Test
     fun healthAndStaticUiWork() {
-        given()
+        authorized()
             .get("/api/health")
             .then()
             .statusCode(200)
             .body("ok", equalTo(true))
 
-        given()
+        authorized()
             .get("/")
             .then()
             .statusCode(200)
@@ -45,21 +56,21 @@ class ApiTest {
             .body(containsString("styles.css?v="))
             .body(containsString("app.js?v="))
 
-        given()
+        authorized()
             .get("/styles.css")
             .then()
             .statusCode(200)
             .contentType(containsString("text/css"))
             .body(containsString("--bg: #0b0e14"))
 
-        given()
+        authorized()
             .get("/app.js")
             .then()
             .statusCode(200)
             .contentType(containsString("javascript"))
             .body(containsString("renderBudgetChart"))
 
-        given()
+        authorized()
             .get("/favicon.ico")
             .then()
             .statusCode(204)
@@ -67,14 +78,12 @@ class ApiTest {
 
     @Test
     fun viewerRoleIsReadOnlyWhileAdminCanMutate() {
-        given()
-            .header("X-Kavach-Role", "VIEWER")
+        authorized("VIEWER")
             .get("/api/state")
             .then()
             .statusCode(200)
 
-        given()
-            .header("X-Kavach-Role", "VIEWER")
+        authorized("VIEWER")
             .contentType(ContentType.JSON)
             .body("""{"limit":250}""")
             .put("/api/budgets/blocked-project")
@@ -82,28 +91,24 @@ class ApiTest {
             .statusCode(403)
             .body("error", containsString("Viewer role"))
 
-        given()
-            .header("X-Kavach-Role", "ADMIN")
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"limit":250}""")
             .put("/api/budgets/demo-project")
             .then()
             .statusCode(200)
 
-        given()
-            .header("X-Kavach-Role", "VIEWER")
+        authorized("VIEWER")
             .get("/api/budgets")
             .then()
             .statusCode(200)
             .body(containsString("demo-project"))
 
-        given()
-            .header("X-Kavach-Role", "ADMIN")
+        authorized()
             .delete("/api/budgets/demo-project")
             .then()
             .statusCode(200)
-        given()
-            .header("X-Kavach-Role", "ADMIN")
+        authorized()
             .delete("/api/budgets/demo-project")
             .then()
             .statusCode(404)
@@ -111,14 +116,14 @@ class ApiTest {
 
     @Test
     fun invalidBudgetAndMalformedJsonReturnBadRequest() {
-        given()
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"limit":-5}""")
             .put("/api/budgets/demo-project")
             .then()
             .statusCode(400)
 
-        given()
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{not json""")
             .put("/api/budgets/demo-project")
@@ -128,34 +133,34 @@ class ApiTest {
 
     @Test
     fun stateSupportsEtagCsvUploadMonthFilterAndDlqReplay() {
-        val etag = given()
+        val etag = authorized()
             .get("/api/state")
             .then()
             .statusCode(200)
             .extract()
             .header("ETag")
 
-        given()
+        authorized()
             .header("If-None-Match", etag)
             .get("/api/state")
             .then()
             .statusCode(304)
 
-        given()
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"limit":100}""")
             .put("/api/budgets/alpha")
             .then()
             .statusCode(200)
 
-        given()
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"fail":true}""")
             .post("/api/dlq/simulate")
             .then()
             .statusCode(200)
 
-        given()
+        authorized()
             .body(
                 """
                 ts,project,service,cost_usd
@@ -168,7 +173,7 @@ class ApiTest {
             .statusCode(200)
             .body("message", containsString("2 records"))
 
-        given()
+        authorized()
             .get("/api/state?month=2026-11")
             .then()
             .statusCode(200)
@@ -176,48 +181,47 @@ class ApiTest {
             .body("dlq.size()", equalTo(1))
             .body("projects.find { it.project == 'alpha' }.daily.size()", equalTo(1))
 
-        given()
-            .header("X-Kavach-Role", "VIEWER")
+        authorized("VIEWER")
             .contentType(ContentType.JSON)
             .body("""{"enabled":true}""")
             .post("/api/sim/live")
             .then()
             .statusCode(403)
 
-        given()
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"enabled":true}""")
             .post("/api/sim/live")
             .then()
             .statusCode(200)
 
-        given()
+        authorized()
             .post("/api/check")
             .then()
             .statusCode(200)
             .body("message", containsString("live usage"))
 
-        given()
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"fail":false}""")
             .post("/api/dlq/simulate")
             .then()
             .statusCode(200)
 
-        given()
+        authorized()
             .post("/api/dlq/replay")
             .then()
             .statusCode(200)
             .body("replayed", equalTo(1))
             .body("remaining", equalTo(0))
 
-        given()
+        authorized()
             .get("/api/audit")
             .then()
             .statusCode(200)
             .body(containsString("ALERT_REPLAYED"))
 
-        given()
+        authorized()
             .delete("/api/budgets/alpha")
             .then()
             .statusCode(200)
@@ -225,7 +229,7 @@ class ApiTest {
 
     @Test
     fun missingFileIsRejected() {
-        given()
+        authorized()
             .contentType(ContentType.JSON)
             .body("""{"path":"/definitely/not/here.csv"}""")
             .post("/api/ingest/file")
@@ -235,7 +239,7 @@ class ApiTest {
         val temp = Files.createTempFile("kosh-test", ".csv")
         try {
             Files.writeString(temp, "ts,project,service,cost_usd\n2026-12-01T00:00:00Z,gamma,AmazonS3,15\n")
-            given()
+            authorized()
                 .contentType(ContentType.JSON)
                 .body("""{"path":"${temp.toString().replace("\\", "\\\\")}","reset":true}""")
                 .post("/api/ingest/file")
@@ -244,8 +248,8 @@ class ApiTest {
 
             var done = false
             for (i in 0 until 40) {
-                val running = given().get("/api/state").then().statusCode(200).extract().path<Boolean>("ingest.running")
-                val count = given().get("/api/state").then().statusCode(200).extract().path<Int>("ledgerRecords")
+                val running = authorized().get("/api/state").then().statusCode(200).extract().path<Boolean>("ingest.running")
+                val count = authorized().get("/api/state").then().statusCode(200).extract().path<Int>("ledgerRecords")
                 if (!running && count == 1) {
                     done = true
                     break
@@ -257,4 +261,60 @@ class ApiTest {
             Files.deleteIfExists(temp)
         }
     }
+    // traces: REQ-ASSET-001
+    @Test
+    fun onlyCurrentVersionedAssetsAreCached() {
+        val html = authorized().get("/").then().statusCode(200).extract().asString()
+        for (asset in listOf("app.js", "styles.css")) {
+            val versioned = Regex(Regex.escape(asset) + "\\?v=[0-9a-f]+").find(html)?.value
+            kotlin.test.assertNotNull(versioned)
+            authorized().get("/$versioned").then().statusCode(200)
+                .header("Cache-Control", equalTo("public, max-age=31536000, immutable"))
+            authorized().get("/$asset?v=wrong").then().statusCode(200)
+                .header("Cache-Control", containsString("no-cache"))
+            authorized().get("/$asset").then().statusCode(200)
+                .header("Cache-Control", containsString("no-cache"))
+        }
+    }
+
+    // traces: REQ-UI-001 REQ-EVAL-001
+    @Test
+    fun progressEndpointPreservesExistingStateAndReturnsNoReportPayload() {
+        val state = authorized().get("/api/state").then().statusCode(200).extract()
+        val progress = authorized("VIEWER").get("/api/ingest/status")
+            .then().statusCode(200).extract()
+        kotlin.test.assertEquals(state.path<Number>("reportVersion"), progress.path<Number>("reportVersion"))
+        kotlin.test.assertEquals(state.path<Number>("stateVersion"), progress.path<Number>("stateVersion"))
+        kotlin.test.assertEquals(state.path<Number>("ledgerRecords"), progress.path<Number>("ledgerRecords"))
+        kotlin.test.assertFalse(progress.asString().contains("\"projects\""))
+    }
+
+    // traces: SEC-AUTH-001
+    @Test
+    fun missingForgedAndConflictingCredentialsFailClosed() {
+        given().post("/api/reset").then().statusCode(401)
+        for (path in listOf("/api;ignored/reset", "/api;ignored/budgets/forged")) {
+            val status = given().contentType(ContentType.JSON).body("""{"limit":1}""")
+                .request(if (path.endsWith("reset")) "POST" else "PUT", path).statusCode
+            kotlin.test.assertTrue(status in setOf(400, 401, 404), "Unauthenticated matrix path returned $status")
+        }
+        given().header("X-Kavach-Role", "ADMIN").post("/api/reset").then().statusCode(401)
+        given().header("Authorization", "Bearer mock-admin").post("/api/reset").then().statusCode(401)
+        given().header("Authorization", "Bearer invalid").header("X-Kavach-Role", "ADMIN")
+            .post("/api/reset").then().statusCode(401)
+        authorized("VIEWER").header("X-Kavach-Role", "ADMIN").post("/api/reset").then().statusCode(403)
+        authorized("VIEWER").get("/api/session").then().statusCode(200).body("role", equalTo("VIEWER"))
+        authorized().get("/api/session").then().statusCode(200).body("role", equalTo("ADMIN"))
+        given().get("/api/health").then().statusCode(200)
+    }
+
+    // traces: REQ-AWS-003
+    @Test
+    fun s3IngestionRequiresAnEnabledCloudBackend() {
+        authorized().contentType(ContentType.JSON).body("""{"key":"usage.csv"}""")
+            .post("/api/ingest/s3").then().statusCode(400)
+        authorized("VIEWER").contentType(ContentType.JSON).body("""{"key":"usage.csv"}""")
+            .post("/api/ingest/s3").then().statusCode(403)
+    }
+
 }

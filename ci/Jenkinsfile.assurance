@@ -1,0 +1,27 @@
+// Install pinned language toolchains and configure required target jobs; see docs/assurance/LANGUAGE-SETUP.md.
+// Copy or merge this into the repository Jenkinsfile; requires a Jenkins agent with Python 3.10+.
+// Configure assurance/config.json before enabling required status checks.
+pipeline {
+    agent any
+    options { timestamps() }
+    stages {
+        stage('Assurance metadata') {
+            steps { sh 'python3 tools/assurance.py check --stage dev' }
+        }
+        stage('Assurance verification') {
+            steps { sh 'python3 tools/assurance.py run' }
+        }
+        stage('Assurance merge gate') {
+            steps {
+                script {
+                    def runPath = sh(script: "find artifacts/assurance-runs -name run.json -type f | sort | tail -n 1", returnStdout: true).trim()
+                    if (!runPath) { error('No assurance run manifest found') }
+                    sh "python3 tools/assurance.py check --stage pr --run '${runPath}'"
+                }
+            }
+        }
+    }
+    post {
+        always { archiveArtifacts artifacts: 'artifacts/assurance-runs/**/*', allowEmptyArchive: true }
+    }
+}

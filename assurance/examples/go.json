@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "project": "UNCONFIGURED",
+  "release_owner": "UNCONFIGURED",
+  "runtime_version": "NOT_RECORDED (Go pinned toolchain and GOOS/GOARCH)",
+  "dependency_lock_hash": "NOT_RECORDED",
+  "migration_version": "NOT_RECORDED",
+  "configuration_version": "NOT_RECORDED",
+  "timeout_seconds": 1800,
+  "modules": [
+    {
+      "id": "EXAMPLE_CORE",
+      "level": "ID-AL1",
+      "paths": [
+        "cmd/**",
+        "internal/**",
+        "pkg/**",
+        "*.go"
+      ],
+      "integration_required": true,
+      "security_sensitive": true,
+      "mutation_sensitive": true,
+      "branch_coverage_min": 90
+    }
+  ],
+  "checks": {
+    "build": [
+      "go",
+      "build",
+      "-mod=readonly",
+      "-o",
+      "build/example",
+      "./cmd/example"
+    ],
+    "format": [
+      "python3",
+      "ci/check-go-format.py"
+    ],
+    "static": [
+      "go",
+      "vet",
+      "-mod=readonly",
+      "./..."
+    ],
+    "unit": [
+      "go",
+      "test",
+      "-mod=readonly",
+      "-count=1",
+      "./..."
+    ],
+    "integration": [],
+    "coverage": [],
+    "dependency": [
+      "govulncheck",
+      "./..."
+    ],
+    "test_quality": [],
+    "mutation": [],
+    "fault": []
+  },
+  "build_artifacts": [
+    "build/example"
+  ]
+}

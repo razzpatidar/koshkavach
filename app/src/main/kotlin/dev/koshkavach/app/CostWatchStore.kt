@@ -1,43 +1,45 @@
 package dev.koshkavach.app
 
+import dev.koshkavach.app.aws.BackendStores
 import dev.koshkavach.core.demo.DemoStory
 import dev.koshkavach.core.engine.CostWatchEngine
 import dev.koshkavach.core.ledger.Ledger
 import dev.koshkavach.core.ledger.LedgerAccumulator
-import dev.koshkavach.core.memory.InMemoryAlertStore
-import dev.koshkavach.core.memory.InMemoryAuditStore
-import dev.koshkavach.core.memory.InMemoryBudgetRepository
-import dev.koshkavach.core.memory.InMemoryDeadLetterStore
+import dev.koshkavach.core.ledger.MonthSnapshot
 import dev.koshkavach.core.model.ServiceName
 import dev.koshkavach.core.model.Usd
 import dev.koshkavach.core.port.AlertSink
 import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
-import kotlinx.serialization.json.Json
-import org.jboss.logging.Logger
+import jakarta.inject.Inject
+import java.io.InputStream
 import java.time.YearMonth
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
+import kotlinx.serialization.json.Json
+import org.jboss.logging.Logger
 
 @Singleton
-class CostWatchStore {
+class CostWatchStore @Inject constructor(private val backend: BackendStores) {
+    constructor() : this(BackendStores.memory())
     private val alertLog = Logger.getLogger("dev.koshkavach.alerts")
     private val simulateOutage = AtomicBoolean(false)
     private val liveStream = AtomicBoolean(false)
     private val stateMutationVersion = AtomicLong(0L)
     private val pulseCounter = AtomicLong(0L)
 
-    val budgets = InMemoryBudgetRepository()
-    val alerts = InMemoryAlertStore()
-    val dlq = InMemoryDeadLetterStore()
-    val audit = InMemoryAuditStore()
+    val budgets = backend.budgets
+    val alerts = backend.alerts
+    val dlq = backend.dlq
+    val audit = backend.audit
     val ledger = Ledger()
 
     val sink = AlertSink { alert ->
         if (simulateOutage.get()) {
             throw IllegalStateException("simulated SNS outage")
         }
+        backend.sink.deliver(alert)
         alertLog.warnf("[%s] %s", alert.key.severity, alert.message)
     }
 
@@ -58,9 +60,9 @@ class CostWatchStore {
         }
 
     fun appendLivePulse() {
-        val snapshot = ledger.snapshot()
-        val month = snapshot.months().lastOrNull() ?: YearMonth.now()
-        val monthView = snapshot.monthView(month)
+        val latest = ledger.latestMonthView()
+        val month = latest?.first ?: YearMonth.now()
+        val monthView = latest?.second ?: MonthSnapshot.EMPTY
         val latestDom = monthView.projects.values
             .mapNotNull { if (it.daily.isEmpty()) null else it.daily.lastKey().dayOfMonth }
             .maxOrNull() ?: 0
@@ -92,6 +94,10 @@ class CostWatchStore {
         }
         ledger.merge(batch)
     }
+
+    val supportsS3: Boolean get() = backend.usage != null
+
+    fun openUsage(key: String): InputStream = requireNotNull(backend.usage) { "S3 backend is not configured" }(key)
 
     fun bumpVersion(): Long = stateMutationVersion.incrementAndGet()
 

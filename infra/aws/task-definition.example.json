@@ -1,0 +1,35 @@
+{
+  "family": "koshkavach",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "2048",
+  "runtimePlatform": {"cpuArchitecture": "X86_64", "operatingSystemFamily": "LINUX"},
+  "taskRoleArn": "REPLACE_WITH_STACK_AppTaskRoleArn_OUTPUT",
+  "executionRoleArn": "REPLACE_WITH_ECS_EXECUTION_ROLE_ARN",
+  "containerDefinitions": [{
+    "name": "koshkavach",
+    "image": "REPLACE_WITH_ECR_IMAGE_URI_AND_DIGEST",
+    "essential": true,
+    "portMappings": [{"containerPort": 8080, "protocol": "tcp"}],
+    "environment": [
+      {"name": "QUARKUS_PROFILE", "value": "aws"},
+      {"name": "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "value": "true"},
+      {"name": "AWS_REGION", "value": "REPLACE_WITH_AWS_REGION"},
+      {"name": "KAVACH_STATE_TABLE", "value": "REPLACE_WITH_STACK_StateTable_OUTPUT"},
+      {"name": "KAVACH_USAGE_BUCKET", "value": "REPLACE_WITH_STACK_UsageBucket_OUTPUT"},
+      {"name": "KAVACH_ALERT_TOPIC_ARN", "value": "REPLACE_WITH_STACK_AlertTopicArn_OUTPUT"},
+      {"name": "KAVACH_USAGE_S3_KEY", "value": "REPLACE_WITH_CANONICAL_USAGE_EXPORT_KEY"},
+      {"name": "KAVACH_AUTO_DEMO", "value": "false"},
+      {"name": "KAVACH_DEMO_AUTH", "value": "false"}
+    ],
+    "secrets": [
+      {"name": "KAVACH_ADMIN_TOKEN", "valueFrom": "REPLACE_WITH_ADMIN_SECRET_ARN"},
+      {"name": "KAVACH_VIEWER_TOKEN", "valueFrom": "REPLACE_WITH_VIEWER_SECRET_ARN"}
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {"awslogs-group": "REPLACE_WITH_LOG_GROUP", "awslogs-region": "REPLACE_WITH_AWS_REGION", "awslogs-stream-prefix": "koshkavach"}
+    }
+  }]
+}

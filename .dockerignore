@@ -1,0 +1,11 @@
+.git
+.gradle
+.kotlin
+**/build
+artifacts
+.env
+.env.*
+**/*.log
+.agents
+.claude
+.codex
