@@ -24,6 +24,7 @@ interface AlertStore {
 interface DeadLetterStore {
     fun enqueue(alert: Alert, reason: String): DeadLetterAlert
     fun all(): List<DeadLetterAlert>
+    fun isEmpty(): Boolean = all().isEmpty()
     fun remove(key: AlertKey): Boolean
     fun clear()
 }

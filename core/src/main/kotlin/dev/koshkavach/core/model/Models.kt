@@ -9,7 +9,34 @@ import kotlin.math.roundToLong
 @JvmInline
 value class ProjectId(val value: String) : Comparable<ProjectId> {
     init {
-        require(value.isNotBlank()) { "project id must not be blank" }
+        require(isValid(value)) { "project id must be nonblank, valid Unicode and at most $MAX_UTF8_BYTES UTF-8 bytes" }
+    }
+
+    companion object {
+        const val MAX_UTF8_BYTES = 4_096
+
+        fun isValid(raw: String): Boolean {
+            if (raw.isBlank() || raw.length > MAX_UTF8_BYTES) return false
+            var bytes = 0
+            var i = 0
+            while (i < raw.length) {
+                val ch = raw[i]
+                bytes += when {
+                    ch.code <= 0x7f -> 1
+                    ch.code <= 0x7ff -> 2
+                    Character.isHighSurrogate(ch) -> {
+                        if (i + 1 >= raw.length || !Character.isLowSurrogate(raw[i + 1])) return false
+                        i++
+                        4
+                    }
+                    Character.isLowSurrogate(ch) -> return false
+                    else -> 3
+                }
+                if (bytes > MAX_UTF8_BYTES) return false
+                i++
+            }
+            return true
+        }
     }
 
     override fun compareTo(other: ProjectId): Int = value.compareTo(other.value)

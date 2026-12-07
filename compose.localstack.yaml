@@ -1,0 +1,40 @@
+name: koshkavach
+services:
+  localstack:
+    image: localstack/localstack:2026.11.2
+    ports:
+      - '127.0.0.1:${LOCALSTACK_PORT:-4566}:4566'
+    environment:
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:?Set LOCALSTACK_AUTH_TOKEN for your LocalStack license}
+      SERVICES: s3,dynamodb,sns,sqs,cloudformation,iam,sts
+      AWS_DEFAULT_REGION: us-east-1
+      PERSISTENCE: '1'
+      KAVACH_RESOURCE_PREFIX: koshkavach
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - ./infra/localstack/init.sh:/etc/localstack/init/ready.d/10-koshkavach.sh:ro
+      - ./infra/aws/resources.yaml:/opt/koshkavach/resources.yaml:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'awslocal cloudformation describe-stacks --stack-name koshkavach --query "Stacks[0].StackStatus" --output text | grep -Eq "^(CREATE_COMPLETE|UPDATE_COMPLETE)$$"']
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  app:
+    profiles: [app]
+    build: .
+    ports:
+      - '127.0.0.1:${KAVACH_PORT:-8080}:8080'
+    depends_on:
+      localstack:
+        condition: service_healthy
+    environment:
+      QUARKUS_PROFILE: localstack
+      KAVACH_HOST: 0.0.0.0
+      KAVACH_AWS_ENDPOINT: http://localstack:4566
+      KAVACH_ADMIN_TOKEN: ${KAVACH_ADMIN_TOKEN:-}
+      KAVACH_VIEWER_TOKEN: ${KAVACH_VIEWER_TOKEN:-}
+      KAVACH_AUTO_DEMO: 'false'
+      KAVACH_DEMO_AUTH: 'false'
+      AWS_REGION: us-east-1
+volumes:
+  localstack-data:

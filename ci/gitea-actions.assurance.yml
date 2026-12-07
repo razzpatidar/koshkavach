@@ -1,0 +1,23 @@
+# Install pinned language toolchains and configure required target jobs; see docs/assurance/LANGUAGE-SETUP.md.
+# OPTIONAL: copy to .gitea/workflows/assurance.yml when Gitea Actions and a trusted runner are enabled.
+name: Assurance
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate metadata
+        run: python3 tools/assurance.py check --stage dev
+      - name: Run configured checks
+        run: python3 tools/assurance.py run
+      - name: Critical merge gate
+        run: |
+          RUN=$(find artifacts/assurance-runs -name run.json -type f | sort | tail -n 1)
+          test -n "$RUN"
+          python3 tools/assurance.py check --stage pr --run "$RUN"
+# For independent human approval, configure protected branches/required reviewers in Gitea.

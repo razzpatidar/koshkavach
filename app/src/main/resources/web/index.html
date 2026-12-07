@@ -14,12 +14,12 @@
         <span class="mark" aria-hidden="true">कोश</span>
         <div>
           <h1>KoshKavach</h1>
-          <p>AWS Cognito &amp; IAM Access Portal</p>
+          <p>Access Portal</p>
         </div>
       </div>
 
       <p class="login-sub">
-        Sign in with one of the demo IAM identities below to inspect least-privilege governance and live cloud spend.
+        Enter your access token to sign in. Demo identities work only when local demo mode is enabled.
       </p>
 
       <div class="iam-presets">
@@ -28,7 +28,7 @@
             <strong>admin@koshkavach.edu</strong>
             <span class="badge admin">Admins</span>
           </span>
-          <span class="preset-desc">arn:aws:iam::demo:role/KoshKavachAdmin · Full budget, ingest, DLQ &amp; check controls</span>
+          <span class="preset-desc">Local Admin demo · Full budget, ingest, DLQ &amp; check controls</span>
         </button>
 
         <button type="button" class="preset" data-email="viewer@koshkavach.edu">
@@ -36,21 +36,17 @@
             <strong>viewer@koshkavach.edu</strong>
             <span class="badge viewer">Viewers</span>
           </span>
-          <span class="preset-desc">arn:aws:iam::demo:role/KoshKavachViewer · Read-only spend graphs &amp; alerts</span>
+          <span class="preset-desc">Local Viewer demo · Read-only spend graphs &amp; alerts</span>
         </button>
       </div>
 
       <form id="login-form" class="login-form">
         <label>
-          <span>Email</span>
-          <input id="login-email" type="email" placeholder="admin@koshkavach.edu" autocomplete="username" required>
-        </label>
-        <label>
-          <span>Password</span>
-          <input id="login-pass" type="password" value="koshkavach" required>
+          <span>Access token</span>
+          <input id="login-pass" type="password" autocomplete="off" required>
         </label>
         <p id="login-error" class="login-error" hidden></p>
-        <button type="submit" class="primary">Sign in with Cognito</button>
+        <button type="submit" class="primary">Sign in</button>
       </form>
     </div>
   </section>

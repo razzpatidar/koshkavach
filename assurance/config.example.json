@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "project": "EXAMPLE_ONLY",
+  "release_owner": "Human release owner",
+  "runtime_version": "JDK 21 (example)",
+  "dependency_lock_hash": "sha256-of-lockfile",
+  "migration_version": "V42 (example)",
+  "configuration_version": "git-managed-v1",
+  "timeout_seconds": 1800,
+  "modules": [
+    {
+      "id": "CHECKOUT",
+      "level": "ID-AL1",
+      "paths": [
+        "src/main/**/checkout/**"
+      ],
+      "integration_required": true,
+      "security_sensitive": true,
+      "mutation_sensitive": true,
+      "branch_coverage_min": 90
+    },
+    {
+      "id": "STORE_UI",
+      "level": "ID-AL4",
+      "paths": [
+        "ui/**"
+      ],
+      "integration_required": false,
+      "security_sensitive": false,
+      "mutation_sensitive": false,
+      "branch_coverage_min": null
+    }
+  ],
+  "checks": {
+    "build": [
+      "./gradlew",
+      "assemble"
+    ],
+    "format": [
+      "./gradlew",
+      "spotlessCheck"
+    ],
+    "static": [
+      "./gradlew",
+      "spotbugsMain"
+    ],
+    "unit": [
+      "./gradlew",
+      "test"
+    ],
+    "integration": [
+      "./gradlew",
+      "integrationTest"
+    ],
+    "coverage": [
+      "./gradlew",
+      "jacocoTestCoverageVerification"
+    ],
+    "dependency": [
+      "./gradlew",
+      "dependencyCheckAnalyze"
+    ],
+    "test_quality": [],
+    "mutation": [],
+    "fault": []
+  },
+  "build_artifacts": [
+    "build/libs/example.jar"
+  ]
+}

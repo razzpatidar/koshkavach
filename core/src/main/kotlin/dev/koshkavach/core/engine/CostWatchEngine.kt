@@ -5,6 +5,8 @@ import dev.koshkavach.core.memory.InMemoryAuditStore
 import dev.koshkavach.core.memory.InMemoryDeadLetterStore
 import dev.koshkavach.core.model.Alert
 import dev.koshkavach.core.model.AlertKey
+import dev.koshkavach.core.model.Budget
+import dev.koshkavach.core.model.ProjectId
 import dev.koshkavach.core.model.Severity
 import dev.koshkavach.core.model.Usd
 import dev.koshkavach.core.port.AlertSink
@@ -14,6 +16,7 @@ import dev.koshkavach.core.port.BudgetRepository
 import dev.koshkavach.core.port.DeadLetterStore
 import java.time.Clock
 import java.time.YearMonth
+import java.util.Collections
 import java.util.Locale
 
 data class ReplayResult(val replayed: Int, val failed: Int)
@@ -28,12 +31,15 @@ class CostWatchEngine(
     private val clock: Clock = Clock.systemUTC()
 ) {
 
-    fun evaluate(snapshot: LedgerSnapshot, month: YearMonth): EvaluationResult {
-        val budgetByProject = budgets.all().associateBy { it.project }
+    fun evaluate(
+        snapshot: LedgerSnapshot,
+        month: YearMonth,
+        budgetByProject: Map<ProjectId, Budget> = budgets.all().associateBy { it.project }
+    ): EvaluationResult {
         val monthView = snapshot.monthView(month)
         val projects = (budgetByProject.keys + monthView.projects.keys).toSortedSet()
 
-        val reports = projects.map { project ->
+        val reports = Collections.unmodifiableList(projects.map { project ->
             val pm = monthView.projects[project]
             val spend = pm?.total ?: Usd.ZERO
             val budget = budgetByProject[project]
@@ -44,19 +50,20 @@ class CostWatchEngine(
                 spend = spend,
                 budget = budget,
                 verdict = judge(spend, budget),
-                topServices = pm?.services?.take(4).orEmpty(),
-                spikes = if (daily == null) emptyList() else spikeRule.detect(daily),
+                topServices = Collections.unmodifiableList(pm?.services?.take(4).orEmpty()),
+                spikes = Collections.unmodifiableList(if (daily == null) emptyList() else spikeRule.detect(daily)),
                 forecast = latestDay?.let { spend * (month.lengthOfMonth().toDouble() / it.dayOfMonth) },
                 daysCovered = daily?.size ?: 0,
                 daily = daily ?: emptyMap()
             )
-        }
+        })
         return EvaluationResult(month, clock.instant(), reports, snapshot.recordCount)
     }
 
-    fun dispatch(result: EvaluationResult): List<Alert> =
+    fun dispatch(result: EvaluationResult, attemptedKeys: Set<AlertKey> = emptySet()): List<Alert> =
         result.reports
             .mapNotNull { report -> alertFor(result, report) }
+            .filter { it.key !in attemptedKeys }
             .filter { deliverAlert(it, "evaluator", "ALERT_SENT", "ALERT_DLQ") }
 
     fun replayDeadLetters(actor: String = "admin"): ReplayResult {

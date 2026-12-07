@@ -19,11 +19,19 @@ class AppLifecycle(
     @ConfigProperty(name = "kavach.usage-file")
     private val usageFile: Optional<String>,
     @ConfigProperty(name = "kavach.auto-demo", defaultValue = "false")
-    private val autoDemo: Boolean
+    private val autoDemo: Boolean,
+    @ConfigProperty(name = "kavach.usage-s3-key")
+    private val usageS3Key: Optional<String>
 ) {
     private val log = Logger.getLogger(AppLifecycle::class.java)
 
     fun onStart(@Observes event: StartupEvent) {
+        val s3Key = usageS3Key.orElse("")
+        require(s3Key.isEmpty() || usageFile.isEmpty) { "Configure only one startup usage source" }
+        if (s3Key.isNotEmpty()) {
+            ingestService.startS3(s3Key, true, "system")
+            return
+        }
         val fileRaw = usageFile.orElse("").trim()
         if (fileRaw.isNotEmpty()) {
             val filePath = Path.of(fileRaw).toAbsolutePath().normalize()

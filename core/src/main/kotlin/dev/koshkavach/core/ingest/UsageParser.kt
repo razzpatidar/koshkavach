@@ -6,17 +6,20 @@ import dev.koshkavach.core.model.ProjectId
 import dev.koshkavach.core.model.ServiceName
 import dev.koshkavach.core.model.UsageRecord
 import dev.koshkavach.core.model.Usd
+import java.io.BufferedReader
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.Reader
+import java.io.StringReader
+import java.time.LocalDate
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.csv.CSVRecord
-import java.io.BufferedReader
-import java.io.InputStream
-import java.io.InputStreamReader
-import java.io.StringReader
-import java.time.LocalDate
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.Executor
 
 @Serializable
 private data class JsonUsageLine(
@@ -83,8 +86,9 @@ class UsageInterner {
     }
 
     fun project(raw: String): ProjectId? {
-        if (raw.isBlank()) return null
-        return projects[raw] ?: ProjectId(raw).also {
+        projects[raw]?.let { return it }
+        if (!ProjectId.isValid(raw)) return null
+        return ProjectId(raw).also {
             if (projects.size < MAX_ENTRIES) projects[raw] = it
         }
     }
@@ -139,7 +143,9 @@ object UsageParser {
         executor: Executor? = null,
         onProgress: (records: Long, skipped: Long) -> Unit = { _, _ -> }
     ): StreamIngestResult {
+        require(chunkSize > 0) { "chunkSize must be positive" }
         val maxInFlight = if (executor == null) 1 else Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
+        val cancelled = AtomicBoolean(false)
         val pending = ArrayDeque<CompletableFuture<Pair<LedgerAccumulator, Long>>>(maxInFlight)
         var accepted = 0L
         var skipped = 0L
@@ -152,18 +158,28 @@ object UsageParser {
             onProgress(accepted, skipped)
         }
 
-        readChunks(input, chunkSize) { chunk, format ->
-            if (executor == null || chunk.size < chunkSize && pending.isEmpty()) {
-                mergeResult(parseChunk(chunk, format))
-            } else {
-                pending.addLast(CompletableFuture.supplyAsync({ parseChunk(chunk, format) }, executor))
-                if (pending.size >= maxInFlight) {
-                    mergeResult(pending.removeFirst().join())
+        fun mergeNext() {
+            val result = pending.first().get()
+            pending.removeFirst()
+            mergeResult(result)
+        }
+
+        try {
+            readChunks(input, chunkSize) { chunk, format ->
+                if (executor == null || chunk.size < chunkSize && pending.isEmpty()) {
+                    mergeResult(parseChunk(chunk, format, cancelled))
+                } else {
+                    pending.addLast(CompletableFuture.supplyAsync({ parseChunk(chunk, format, cancelled) }, executor))
+                    if (pending.size >= maxInFlight) mergeNext()
                 }
             }
-        }
-        while (pending.isNotEmpty()) {
-            mergeResult(pending.removeFirst().join())
+            while (pending.isNotEmpty()) mergeNext()
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
+        } finally {
+            cancelled.set(true)
+            pending.forEach { it.cancel(true) }
         }
         return StreamIngestResult(accepted, skipped)
     }
@@ -192,12 +208,74 @@ object UsageParser {
         }
     }
 
-    private fun parseChunk(lines: List<String>, format: StreamFormat): Pair<LedgerAccumulator, Long> {
+    private fun parseChunk(lines: List<String>, format: StreamFormat, cancelled: AtomicBoolean): Pair<LedgerAccumulator, Long> {
         val interner = UsageInterner()
+        if (format.isCsv) {
+            val batch = LedgerAccumulator()
+            var skipped = 0L
+            var rows = 0
+            val parsedAll = runCatching {
+                csvFormat.parse(LinesReader(lines)).use { parser ->
+                    for (row in parser) {
+                        if (cancelled.get()) throw CancellationException("ingest cancelled")
+                        val record = extractCsvRecord(row, format.csvLayout, interner)
+                        if (record == null) skipped++ else batch.add(record)
+                        rows++
+                    }
+                }
+                rows == lines.size
+            }.getOrElse { if (it is CancellationException || it is Error) throw it else false }
+            if (parsedAll) return batch to skipped
+            // Discard the tentative batch before recovery; no row can be counted twice.
+            val recovered = LedgerAccumulator()
+            skipped = 0L
+            for (line in lines) {
+                if (cancelled.get()) throw CancellationException("ingest cancelled")
+                val trimmed = line.trimStart()
+                val record = if (trimmed.startsWith('{')) parseJsonLine(trimmed, interner)
+                    else parseCsvLine(line, format.csvLayout, interner)
+                if (record == null) skipped++ else recovered.add(record)
+            }
+            return recovered to skipped
+        }
         val batch = LedgerAccumulator()
         var skipped = 0L
-        forEachParsed(lines, format, interner, { batch.add(it) }, { skipped++ })
+        forEachParsed(lines, format, interner, {
+            if (cancelled.get()) throw CancellationException("ingest cancelled")
+            batch.add(it)
+        }, {
+            if (cancelled.get()) throw CancellationException("ingest cancelled")
+            skipped++
+        })
         return batch to skipped
+    }
+
+    /** Presents buffered physical lines without concatenating another chunk-sized string. */
+    private class LinesReader(private val lines: List<String>) : Reader() {
+        private var lineIndex = 0
+        private var column = 0
+
+        override fun read(buffer: CharArray, offset: Int, length: Int): Int {
+            java.util.Objects.checkFromIndexSize(offset, length, buffer.size)
+            if (length == 0) return 0
+            if (lineIndex >= lines.size) return -1
+            var written = 0
+            while (written < length && lineIndex < lines.size) {
+                val line = lines[lineIndex]
+                val amount = minOf(length - written, line.length - column)
+                line.toCharArray(buffer, offset + written, column, column + amount)
+                column += amount
+                written += amount
+                if (column == line.length && written < length) {
+                    buffer[offset + written++] = '\n'
+                    lineIndex++
+                    column = 0
+                }
+            }
+            return written
+        }
+
+        override fun close() = Unit
     }
 
     private inline fun forEachParsed(
@@ -215,13 +293,9 @@ object UsageParser {
             return
         }
 
-        val joined = StringBuilder(lines.size * 64)
-        for (i in lines.indices) {
-            joined.append(lines[i]).append('\n')
-        }
         val buffered = ArrayList<UsageRecord?>(lines.size)
         val parsedAll = runCatching {
-            csvFormat.parse(StringReader(joined.toString())).use { parser ->
+            csvFormat.parse(LinesReader(lines)).use { parser ->
                 for (row in parser) {
                     buffered.add(extractCsvRecord(row, format.csvLayout, interner))
                 }

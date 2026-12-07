@@ -12,6 +12,7 @@ import dev.koshkavach.core.port.AuditStore
 import dev.koshkavach.core.port.BudgetRepository
 import dev.koshkavach.core.port.DeadLetterStore
 import java.time.Clock
+import java.util.PriorityQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
@@ -40,9 +41,16 @@ class InMemoryAlertStore : AlertStore {
 
     override fun recent(limit: Int): List<Alert> {
         if (limit <= 0) return emptyList()
-        return items.values
-            .sortedWith(compareByDescending<Alert> { it.raisedAt }.thenBy { it.id })
-            .take(limit)
+        val order = compareByDescending<Alert> { it.raisedAt }.thenBy { it.id }
+        val recent = PriorityQueue(minOf(limit, 64), order.reversed())
+        for (alert in items.values) {
+            if (recent.size < limit) recent.add(alert)
+            else if (order.compare(alert, recent.peek()) < 0) {
+                recent.poll()
+                recent.add(alert)
+            }
+        }
+        return recent.sortedWith(order)
     }
 
     override fun clear() {
@@ -62,6 +70,8 @@ class InMemoryDeadLetterStore(private val clock: Clock = Clock.systemUTC()) : De
                 lastFailedAt = clock.instant()
             )
         }!!
+
+    override fun isEmpty(): Boolean = items.isEmpty()
 
     override fun all(): List<DeadLetterAlert> =
         items.values.sortedWith(compareByDescending<DeadLetterAlert> { it.lastFailedAt }.thenBy { it.alert.id })

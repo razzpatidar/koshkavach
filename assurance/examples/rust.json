@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "project": "UNCONFIGURED",
+  "release_owner": "UNCONFIGURED",
+  "runtime_version": "NOT_RECORDED (Rust pinned toolchain/MSRV and target)",
+  "dependency_lock_hash": "NOT_RECORDED",
+  "migration_version": "NOT_RECORDED",
+  "configuration_version": "NOT_RECORDED",
+  "timeout_seconds": 1800,
+  "modules": [
+    {
+      "id": "EXAMPLE_CORE",
+      "level": "ID-AL1",
+      "paths": [
+        "src/**",
+        "tests/**",
+        "benches/**",
+        "examples/**",
+        "build.rs"
+      ],
+      "integration_required": true,
+      "security_sensitive": true,
+      "mutation_sensitive": true,
+      "branch_coverage_min": 90
+    }
+  ],
+  "checks": {
+    "build": [
+      "cargo",
+      "build",
+      "--locked",
+      "--release"
+    ],
+    "format": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "static": [
+      "cargo",
+      "clippy",
+      "--locked",
+      "--workspace",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "unit": [
+      "cargo",
+      "test",
+      "--locked",
+      "--workspace"
+    ],
+    "integration": [],
+    "coverage": [],
+    "dependency": [
+      "cargo",
+      "audit"
+    ],
+    "test_quality": [],
+    "mutation": [],
+    "fault": []
+  },
+  "build_artifacts": [
+    "target/release/example"
+  ]
+}

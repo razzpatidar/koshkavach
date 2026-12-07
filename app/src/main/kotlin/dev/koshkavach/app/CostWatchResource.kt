@@ -21,14 +21,16 @@ import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import org.eclipse.microprofile.config.inject.ConfigProperty
+import jakarta.ws.rs.core.SecurityContext
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path as NioPath
 import java.time.YearMonth
 import java.util.Optional
+import org.eclipse.microprofile.config.inject.ConfigProperty
 
 @Path("/api")
+@ApiAuthenticated
 @Produces(MediaType.APPLICATION_JSON)
 class CostWatchResource(
     private val store: CostWatchStore,
@@ -39,8 +41,10 @@ class CostWatchResource(
 ) {
 
     @GET
-    @Path("/health")
-    fun health(): Ack = Ack(true, "up")
+    @Path("/session")
+    fun session(@Context security: SecurityContext): Response = Response.ok(
+        SessionDto(RoleFilter.actorName(security).uppercase())
+    ).header(HttpHeaders.CACHE_CONTROL, "no-store").build()
 
     @GET
     @Path("/state")
@@ -50,11 +54,24 @@ class CostWatchResource(
     ): Response {
         val cleanMonth = monthParam?.takeIf { it.isNotBlank() }
         val requestedMonth = cleanMonth?.let { YearMonth.parse(it) }
-        val tag = "\"${store.ledger.version}-${checkService.version}-${ingestService.version}-${store.mutationVersion}-${cleanMonth ?: "latest"}\""
+        val evaluation = checkService.snapshot()
+        val mutationVersion = store.mutationVersion
+        val tag = "\"${store.ledger.version}-${evaluation.version}-${ingestService.version}-${mutationVersion}-${cleanMonth ?: "latest"}\""
         if (ifNoneMatch == tag) {
-            return Response.notModified().header(HttpHeaders.ETAG, tag).build()
+            return Response.notModified().header(HttpHeaders.ETAG, tag)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store").build()
         }
-        return Response.ok(buildState(requestedMonth)).header(HttpHeaders.ETAG, tag).build()
+        return Response.ok(buildState(requestedMonth, evaluation, mutationVersion))
+            .header(HttpHeaders.ETAG, tag).header(HttpHeaders.CACHE_CONTROL, "no-store").build()
+    }
+
+    @GET
+    @Path("/ingest/status")
+    fun ingestStatus(): Response {
+        val evaluation = checkService.snapshot()
+        return Response.ok(IngestProgressDto(ingestService.status.toDto(), store.ledger.recordCount,
+            evaluation.reportVersion, evaluation.version, store.mutationVersion))
+            .header(HttpHeaders.CACHE_CONTROL, "no-store").build()
     }
 
     @GET
@@ -67,12 +84,12 @@ class CostWatchResource(
     fun saveBudget(
         @PathParam("project") project: String,
         body: BudgetBody,
-        @Context headers: HttpHeaders
+        @Context security: SecurityContext
     ): Ack {
         val name = project.trim()
         val budget = Budget(ProjectId(name), Usd.of(body.limit), Thresholds(body.warnPercent, body.criticalPercent))
         store.budgets.save(budget)
-        store.audit.record("BUDGET_SAVED", RoleFilter.actorName(headers), "${budget.project}: ${budget.monthlyLimit}")
+        store.audit.record("BUDGET_SAVED", RoleFilter.actorName(security), "${budget.project}: ${budget.monthlyLimit}")
         checkService.runCheck()
         return Ack(true, "saved ${budget.project}")
     }
@@ -81,25 +98,25 @@ class CostWatchResource(
     @Path("/budgets/{project}")
     fun deleteBudget(
         @PathParam("project") project: String,
-        @Context headers: HttpHeaders
+        @Context security: SecurityContext
     ): Response {
         val name = project.trim()
         val removed = store.budgets.delete(ProjectId(name))
         if (!removed) {
             return Response.status(Response.Status.NOT_FOUND).entity(ErrorDto("no budget for $name")).build()
         }
-        store.audit.record("BUDGET_DELETED", RoleFilter.actorName(headers), name)
+        store.audit.record("BUDGET_DELETED", RoleFilter.actorName(security), name)
         checkService.runCheck()
         return Response.ok(Ack(true, "removed $name")).build()
     }
 
     @POST
     @Path("/check")
-    fun runCheckNow(@Context headers: HttpHeaders): Ack {
+    fun runCheckNow(@Context security: SecurityContext): Ack {
         val pulsed = store.liveSimulation && store.ledger.recordCount > 0L
         checkService.runCheck(includeLivePulse = pulsed)
         val detail = if (pulsed) "manual evaluation with live usage pulse" else "manual evaluation completed"
-        store.audit.record("CHECK_RUN", RoleFilter.actorName(headers), detail)
+        store.audit.record("CHECK_RUN", RoleFilter.actorName(security), detail)
         store.bumpVersion()
         return Ack(true, if (pulsed) "check completed (+live usage)" else "check completed")
     }
@@ -107,14 +124,14 @@ class CostWatchResource(
     @POST
     @Path("/demo")
     @Consumes(MediaType.APPLICATION_JSON)
-    fun loadDemo(request: DemoRequest, @Context headers: HttpHeaders): Response {
+    fun loadDemo(request: DemoRequest, @Context security: SecurityContext): Response {
         val month = request.month?.let { YearMonth.parse(it) } ?: YearMonth.now()
         val toDay = minOf(request.toDay, month.lengthOfMonth())
         require(request.recordsPerDay > 0) { "recordsPerDay must be positive" }
         require(request.fromDay in 1..toDay) { "fromDay must be between 1 and $toDay" }
         if (ingestService.status.running) throw ConflictException("an ingest is already running")
 
-        val actor = RoleFilter.actorName(headers)
+        val actor = RoleFilter.actorName(security)
         if (request.live) {
             store.liveSimulation = true
         }
@@ -144,16 +161,26 @@ class CostWatchResource(
     @POST
     @Path("/ingest/file")
     @Consumes(MediaType.APPLICATION_JSON)
-    fun ingestFile(request: FileIngestRequest, @Context headers: HttpHeaders): Response {
+    fun ingestFile(request: FileIngestRequest, @Context security: SecurityContext): Response {
         val path = resolveSafeFile(request.path)
         val started = ingestService.startFile(
             label = "file ${path.fileName}",
             path = path,
             reset = request.reset,
-            actor = RoleFilter.actorName(headers)
+            actor = RoleFilter.actorName(security)
         )
         if (!started) throw ConflictException("an ingest is already running")
         return Response.status(Response.Status.ACCEPTED).entity(Ack(true, "ingesting ${path.fileName}")).build()
+    }
+
+    @POST
+    @Path("/ingest/s3")
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun ingestS3(request: S3IngestRequest, @Context security: SecurityContext): Response {
+        if (!ingestService.startS3(request.key, request.reset, RoleFilter.actorName(security))) {
+            throw ConflictException("an ingest is already running")
+        }
+        return Response.status(Response.Status.ACCEPTED).entity(Ack(true, "ingesting S3 object")).build()
     }
 
     @POST
@@ -163,12 +190,12 @@ class CostWatchResource(
     fun uploadUsage(
         @QueryParam("name") name: String?,
         @QueryParam("reset") reset: Boolean?,
-        @Context headers: HttpHeaders,
+        @Context security: SecurityContext,
         stream: InputStream
     ): Ack {
         val label = "file ${name?.takeIf { it.isNotBlank() } ?: "upload"}"
         val counts = stream.use {
-            ingestService.ingestStream(label, reset ?: true, it, RoleFilter.actorName(headers))
+            ingestService.ingestStream(label, reset ?: true, it, RoleFilter.actorName(security))
         } ?: throw ConflictException("an ingest is already running")
         return Ack(true, "ingested ${counts.records} records (${counts.skipped} skipped)")
     }
@@ -176,27 +203,27 @@ class CostWatchResource(
     @POST
     @Path("/sim/live")
     @Consumes(MediaType.APPLICATION_JSON)
-    fun toggleLiveSimulation(body: ToggleRequest, @Context headers: HttpHeaders): Ack {
+    fun toggleLiveSimulation(body: ToggleRequest, @Context security: SecurityContext): Ack {
         store.liveSimulation = body.enabled
         val mode = if (body.enabled) "enabled" else "disabled"
-        store.audit.record("LIVE_SIMULATION", RoleFilter.actorName(headers), "live usage stream $mode")
+        store.audit.record("LIVE_SIMULATION", RoleFilter.actorName(security), "live usage stream $mode")
         return Ack(true, "live usage stream $mode")
     }
 
     @POST
     @Path("/dlq/simulate")
     @Consumes(MediaType.APPLICATION_JSON)
-    fun simulateDeliveryFailure(body: SimulateFailureRequest, @Context headers: HttpHeaders): Ack {
+    fun simulateDeliveryFailure(body: SimulateFailureRequest, @Context security: SecurityContext): Ack {
         store.simulateFailure = body.fail
         val mode = if (body.fail) "enabled" else "disabled"
-        store.audit.record("DLQ_SIMULATION", RoleFilter.actorName(headers), "SNS outage simulation $mode")
+        store.audit.record("DLQ_SIMULATION", RoleFilter.actorName(security), "SNS outage simulation $mode")
         return Ack(true, "SNS outage simulation $mode")
     }
 
     @POST
     @Path("/dlq/replay")
-    fun replayDlq(@Context headers: HttpHeaders): ReplayDto {
-        val result = checkService.replayDeadLetters(RoleFilter.actorName(headers))
+    fun replayDlq(@Context security: SecurityContext): ReplayDto {
+        val result = checkService.replayDeadLetters(RoleFilter.actorName(security))
         return result.toDto(store.dlq.all().size)
     }
 
@@ -206,7 +233,7 @@ class CostWatchResource(
 
     @POST
     @Path("/reset")
-    fun resetAll(@Context headers: HttpHeaders): Ack {
+    fun resetAll(@Context security: SecurityContext): Ack {
         if (ingestService.status.running) throw ConflictException("an ingest is running; wait for it to finish")
         store.liveSimulation = false
         store.ledger.clear()
@@ -214,13 +241,13 @@ class CostWatchResource(
         store.dlq.clear()
         checkService.clear()
         ingestService.resetTracker()
-        store.audit.record("RESET", RoleFilter.actorName(headers), "ledger, alerts, and DLQ cleared")
+        store.audit.record("RESET", RoleFilter.actorName(security), "ledger, alerts, and DLQ cleared")
         checkService.runCheck()
         return Ack(true, "ledger, alerts, and DLQ cleared")
     }
 
-    private fun buildState(requestedMonth: YearMonth?): StateDto {
-        val result = checkService.resultFor(requestedMonth) ?: checkService.latest
+    private fun buildState(requestedMonth: YearMonth?, evaluation: CheckSnapshot, mutationVersion: Long): StateDto {
+        val result = evaluation.resultFor(requestedMonth) ?: evaluation.latest
         val alerts = store.alerts.recent(20).map { it.toDto() }
         val dlq = store.dlq.all().map { it.toDto() }
         val audit = store.audit.recent(25).map { it.toDto() }
@@ -247,15 +274,10 @@ class CostWatchResource(
             alerts = alerts,
             dlq = dlq,
             audit = audit,
-            ingest = IngestDto(
-                running = status.running,
-                label = status.label,
-                records = status.records,
-                skipped = status.skipped,
-                error = status.error,
-                startedAt = status.startedAt?.toString(),
-                finishedAt = status.finishedAt?.toString()
-            )
+            reportVersion = evaluation.reportVersion,
+            stateVersion = evaluation.version,
+            mutationVersion = mutationVersion,
+            ingest = status.toDto()
         )
     }
 

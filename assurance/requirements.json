@@ -1,0 +1,106 @@
+{
+  "requirements": [
+    {
+      "id": "REQ-LEDGER-001",
+      "module": "CORE",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Snapshots shall be immutable, reused until ledger mutation, and retain unchanged month views across writes to other months."
+    },
+    {
+      "id": "REQ-LEDGER-002",
+      "module": "CORE",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Sparse project service aggregation shall preserve exact totals and service identities across batch remapping and concurrent merges."
+    },
+    {
+      "id": "REQ-INGEST-001",
+      "module": "CORE",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "CSV chunk parsing shall preserve accepted and skipped counts, avoid duplicate merges on malformed-row recovery, reject nonpositive chunk sizes, and stop merging after interruption or executor failure."
+    },
+    {
+      "id": "REQ-EVAL-001",
+      "module": "APP",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Checks shall reuse unchanged monthly reports, invalidate changed budgets and resets, and publish each report revision atomically with its reports."
+    },
+    {
+      "id": "REQ-ALERT-001",
+      "module": "CORE",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Recent alerts shall retain deterministic newest-first ordering for all limits; unchanged-report checks shall retry failed deliveries without recording duplicate successful alerts."
+    },
+    {
+      "id": "REQ-UI-001",
+      "module": "WEB",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Dashboard polling shall update active ingestion through a lightweight endpoint and render report sections only when their month or report revision changes, while observing alert revision changes."
+    },
+    {
+      "id": "REQ-UI-002",
+      "module": "WEB",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Dashboard refreshes shall be single flight and shall discard responses for obsolete sessions or selected months."
+    },
+    {
+      "id": "REQ-ASSET-001",
+      "module": "APP",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Only static assets requested with the current content version shall receive immutable caching; HTML, unversioned assets, and wrong versions shall require revalidation."
+    },
+    {
+      "id": "REQ-PERF-001",
+      "module": "CORE",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Optimization measurements shall use fixed synthetic workloads, warmup, repeated samples and exact accepted-record assertions without claiming portable timing guarantees."
+    },
+    {
+      "id": "OPS-BUILD-001",
+      "module": "BUILD",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Verification shall execute actual project commands and record a refreshed complete runtime distribution, while retaining failures and unconfigured checks."
+    },
+    {
+      "id": "SEC-AUTH-001",
+      "module": "ACCESS",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "The API shall authenticate configured server-owned bearer credentials, reject missing or forged credentials and caller-asserted roles by default, derive audit actors from the trusted identity, and allow mock identities only through explicit loopback-only demo opt-in."
+    },
+    {
+      "id": "REQ-AWS-001",
+      "module": "AWS",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "The backend shall select memory, localstack or aws explicitly, require emulator endpoints only in localstack mode, use dummy emulator credentials and the default AWS credential chain with configured endpoints ignored on AWS, bound SDK calls and never fall back to memory on failure."
+    },
+    {
+      "id": "REQ-AWS-002",
+      "module": "AWS",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "DynamoDB stores shall preserve nanodollar precision and complete paginated reads, atomically record deduplication markers and alert history, increment failed-delivery counters concurrently, retain audit ordering across restarts, support long Unicode project identifiers through fixed-size keys and recover evaluation after partial budget/audit failure."
+    },
+    {
+      "id": "REQ-AWS-003",
+      "module": "APP",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Authenticated Admin S3 ingestion shall stream only from the configured bucket, validate keys, expose asynchronous status, preserve the previous ledger when opening the object fails and optionally reconstruct reports from the configured canonical S3 source at startup."
+    },
+    {
+      "id": "REQ-AWS-004",
+      "module": "AWS",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "SNS delivery shall publish the alert contract without precision loss; failed publishes shall remain durable and replayable without claiming an atomic SNS/DynamoDB transaction or exactly-once notifications."
+    },
+    {
+      "id": "OPS-AWS-001",
+      "module": "BUILD",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "AWS and LocalStack shall share a validated idempotent infrastructure template, least-privilege application task-role policy, container build and explicit integration target that provisions isolated test resources, verifies the packaged application and removes only owned fixtures."
+    },
+    {
+      "id": "DERIVED-AWS-001",
+      "module": "CORE",
+      "owner": "Project maintainer (human assignment pending)",
+      "shall": "Project identifiers shall be nonblank well-formed Unicode limited to 4096 UTF-8 bytes across budgets and imports; oversized or malformed import identifiers shall be counted as skipped, and oversized SNS payloads shall be rejected before network side effects."
+    }
+  ]
+}

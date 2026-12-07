@@ -28,3 +28,7 @@ _probe.tmp
 *.jsonl
 *.csv
 *.summary.json
+
+# Local verification evidence and isolated benchmark checkout
+artifacts/
+__pycache__/

@@ -4,6 +4,7 @@ import io.smallrye.common.annotation.NonBlocking
 import jakarta.inject.Singleton
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.Response
 import java.nio.charset.StandardCharsets
@@ -38,23 +39,27 @@ class WebResource {
     @GET
     @Path("/styles.css")
     @NonBlocking
-    fun styles(): Response = asset("styles.css")
+    fun styles(@QueryParam("v") version: String?): Response = asset("styles.css", version)
 
     @GET
     @Path("/app.js")
     @NonBlocking
-    fun appJs(): Response = asset("app.js")
+    fun appJs(@QueryParam("v") version: String?): Response = asset("app.js", version)
 
     @GET
     @Path("/favicon.ico")
     @NonBlocking
     fun favicon(): Response = Response.noContent().build()
 
-    private fun asset(name: String): Response {
+    private fun asset(name: String, version: String? = null): Response {
         val item = assets[name] ?: return Response.status(Response.Status.NOT_FOUND).build()
+        val cache = if (name != "index.html" && version == assetVersion) {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-store, no-cache, must-revalidate"
+        }
         return Response.ok(item.bytes, item.contentType)
-            .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, must-revalidate")
-            .header("Pragma", "no-cache")
+            .header(HttpHeaders.CACHE_CONTROL, cache)
             .build()
     }
 
