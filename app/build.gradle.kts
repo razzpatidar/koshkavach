@@ -11,7 +11,7 @@ val quarkusPlatformVersion = project.property("quarkusPlatformVersion") as Strin
 
 dependencies {
     implementation(project(":core"))
-    implementation(platform("software.amazon.awssdk:bom:2.60.0"))
+    implementation(platform("software.amazon.awssdk:bom:2.60.2"))
     implementation("software.amazon.awssdk:dynamodb")
     implementation("software.amazon.awssdk:s3")
     implementation("software.amazon.awssdk:sns")
