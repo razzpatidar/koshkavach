@@ -6,7 +6,7 @@ plugins {
     kotlin("jvm") version "2.5.0" apply false
     kotlin("plugin.allopen") version "2.5.0" apply false
     kotlin("plugin.serialization") version "2.5.0" apply false
-    id("io.quarkus") version "4.0.2" apply false
+    id("io.quarkus") version "4.0.2.1" apply false
 }
 
 allprojects {
